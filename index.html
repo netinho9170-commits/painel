@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel — Corrida Verde</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Roboto, sans-serif; background: #0f172a; color: #e5e7eb; }
+  header { padding: 14px 16px; background: #111827; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; color: #22c55e; flex: 1; }
+  button { background: #1b8a3a; color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font-size: 14px; }
+  button.sec { background: #374151; }
+  #config { padding: 16px; background: #111827; display: none; }
+  #config.open { display: block; }
+  #config label { display: block; font-size: 13px; margin: 10px 0 4px; color: #9ca3af; }
+  #config input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #374151; background: #0f172a; color: #e5e7eb; font-size: 15px; }
+  main { padding: 16px; max-width: 640px; margin: 0 auto; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+  .card { background: #111827; border-radius: 14px; padding: 16px; }
+  .card .rot { font-size: 13px; color: #9ca3af; }
+  .card .num { font-size: 30px; font-weight: 700; color: #fff; margin-top: 4px; }
+  .card.verde { outline: 2px solid #22c55e; }
+  h2 { font-size: 15px; color: #9ca3af; margin: 18px 0 8px; }
+  .dia { display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #1f2937; font-size: 15px; }
+  .dia b { color: #fff; }
+  small { color: #6b7280; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Corrida Verde — Painel</h1>
+  <button id="btnCfg" class="sec">Configurar</button>
+  <button id="btnAtual">Atualizar</button>
+</header>
+<div id="config">
+  <label>Link do Firebase (o mesmo do app)</label>
+  <input id="url" placeholder="https://...firebaseio.com">
+  <label>Código secreto (o mesmo do app)</label>
+  <input id="codigo" placeholder="código">
+  <div style="margin-top:12px; display:flex; gap:8px;">
+    <button id="salvar">Salvar</button>
+    <button id="fechar" class="sec">Fechar</button>
+  </div>
+</div>
+<main id="main">
+  <p style="color:#9ca3af;">Toque em <b>Configurar</b> e informe o link do Firebase e o código (os mesmos do app).</p>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+function cfg() { return { url: (localStorage.cvurl||'').replace(/\/$/,''), codigo: localStorage.cvcod||'' }; }
+function brl(v) { return "R$ " + Number(v||0).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+
+async function carregar() {
+  const c = cfg();
+  if (!c.url || !c.codigo) { $('#config').classList.add('open'); return; }
+  try {
+    const r = await fetch(`${c.url}/cv/${c.codigo}/dias.json`);
+    const dias = await r.json();
+    render(dias);
+  } catch (e) {
+    $('#main').innerHTML = '<p style="color:#ef4444;">Não consegui ler os dados. Confira o link e o código.</p>';
+  }
+}
+
+function hojeStr() {
+  const d = new Date(); const z = n => String(n).padStart(2,'0');
+  return d.getFullYear() + '-' + z(d.getMonth()+1) + '-' + z(d.getDate());
+}
+
+function render(dias) {
+  const main = $('#main');
+  if (!dias) { main.innerHTML = '<p style="color:#9ca3af;">Nenhuma corrida registrada ainda. Aceite uma corrida no app.</p>'; return; }
+  const chaves = Object.keys(dias).sort().reverse();
+  let totGeral = 0, corrGeral = 0;
+  chaves.forEach(k => { totGeral += Number(dias[k].total||0); corrGeral += Number(dias[k].corridas||0); });
+  const hoje = dias[hojeStr()] || { corridas: 0, total: 0 };
+
+  let html = '<div class="cards">';
+  html += `<div class="card verde"><div class="rot">Hoje — corridas</div><div class="num">${hoje.corridas||0}</div></div>`;
+  html += `<div class="card verde"><div class="rot">Hoje — total</div><div class="num">${brl(hoje.total)}</div></div>`;
+  html += `<div class="card"><div class="rot">Todas as corridas</div><div class="num">${corrGeral}</div></div>`;
+  html += `<div class="card"><div class="rot">Total geral</div><div class="num">${brl(totGeral)}</div></div>`;
+  html += '</div>';
+
+  html += '<h2>Por dia</h2>';
+  chaves.forEach(k => {
+    const d = dias[k];
+    const [a,m,g] = k.split('-');
+    html += `<div class="dia"><span>${g}/${m}/${a} — ${d.corridas||0} corridas</span><b>${brl(d.total)}</b></div>`;
+  });
+  main.innerHTML = html;
+}
+
+$('#btnCfg').onclick = () => $('#config').classList.toggle('open');
+$('#fechar').onclick = () => $('#config').classList.remove('open');
+$('#btnAtual').onclick = carregar;
+$('#salvar').onclick = () => {
+  localStorage.cvurl = $('#url').value.trim();
+  localStorage.cvcod = $('#codigo').value.trim();
+  $('#config').classList.remove('open');
+  carregar();
+};
+$('#url').value = localStorage.cvurl || '';
+$('#codigo').value = localStorage.cvcod || '';
+carregar();
+setInterval(carregar, 20000);
+</script>
+</body>
+</html>
