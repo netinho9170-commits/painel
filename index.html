@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painel — Corrida Verde</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -16,14 +18,15 @@
   #config.open { display: block; }
   #config label { display: block; font-size: 13px; margin: 10px 0 4px; color: #9ca3af; }
   #config input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #374151; background: #0f172a; color: #e5e7eb; font-size: 15px; }
-  main { padding: 16px; max-width: 640px; margin: 0 auto; }
-  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
-  .card { background: #111827; border-radius: 14px; padding: 16px; }
-  .card .rot { font-size: 13px; color: #9ca3af; }
-  .card .num { font-size: 30px; font-weight: 700; color: #fff; margin-top: 4px; }
+  main { padding: 16px; max-width: 680px; margin: 0 auto; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+  .card { background: #111827; border-radius: 14px; padding: 14px; }
+  .card .rot { font-size: 12px; color: #9ca3af; }
+  .card .num { font-size: 24px; font-weight: 700; color: #fff; margin-top: 4px; }
   .card.verde { outline: 2px solid #22c55e; }
-  h2 { font-size: 15px; color: #9ca3af; margin: 18px 0 8px; }
-  .dia { display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #1f2937; font-size: 15px; }
+  #map { height: 300px; border-radius: 14px; margin-bottom: 16px; background:#1f2937; }
+  h2 { font-size: 15px; color: #9ca3af; margin: 16px 0 8px; }
+  .dia { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #1f2937; font-size: 14px; }
   .dia b { color: #fff; }
   small { color: #6b7280; }
 </style>
@@ -49,61 +52,68 @@
 </main>
 <script>
 const $ = s => document.querySelector(s);
+let map, marcador;
 function cfg() { return { url: (localStorage.cvurl||'').replace(/\/$/,''), codigo: localStorage.cvcod||'' }; }
-function brl(v) { return "R$ " + Number(v||0).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function brl(v) { return "R$ " + Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function hojeStr(){ const d=new Date(),z=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()); }
+function quando(ts){ const s=Math.floor(Date.now()/1000)-ts; if(s<90)return 'agora'; if(s<3600)return 'há '+Math.floor(s/60)+' min'; if(s<86400)return 'há '+Math.floor(s/3600)+' h'; return 'há '+Math.floor(s/86400)+' dias'; }
 
 async function carregar() {
   const c = cfg();
   if (!c.url || !c.codigo) { $('#config').classList.add('open'); return; }
   try {
-    const r = await fetch(`${c.url}/cv/${c.codigo}/dias.json`);
-    const dias = await r.json();
-    render(dias);
+    const r = await fetch(`${c.url}/cv/${c.codigo}.json`);
+    render(await r.json());
   } catch (e) {
     $('#main').innerHTML = '<p style="color:#ef4444;">Não consegui ler os dados. Confira o link e o código.</p>';
   }
 }
 
-function hojeStr() {
-  const d = new Date(); const z = n => String(n).padStart(2,'0');
-  return d.getFullYear() + '-' + z(d.getMonth()+1) + '-' + z(d.getDate());
-}
-
-function render(dias) {
+function render(no) {
   const main = $('#main');
-  if (!dias) { main.innerHTML = '<p style="color:#9ca3af;">Nenhuma corrida registrada ainda. Aceite uma corrida no app.</p>'; return; }
+  const dias = (no && no.dias) || {};
+  const local = no && no.local;
   const chaves = Object.keys(dias).sort().reverse();
-  let totGeral = 0, corrGeral = 0;
-  chaves.forEach(k => { totGeral += Number(dias[k].total||0); corrGeral += Number(dias[k].corridas||0); });
-  const hoje = dias[hojeStr()] || { corridas: 0, total: 0 };
+  let totG=0, corrG=0, kmG=0;
+  chaves.forEach(k=>{ totG+=Number(dias[k].total||0); corrG+=Number(dias[k].corridas||0); kmG+=Number(dias[k].km||0); });
+  const hoje = dias[hojeStr()] || {corridas:0,total:0,km:0};
 
   let html = '<div class="cards">';
   html += `<div class="card verde"><div class="rot">Hoje — corridas</div><div class="num">${hoje.corridas||0}</div></div>`;
   html += `<div class="card verde"><div class="rot">Hoje — total</div><div class="num">${brl(hoje.total)}</div></div>`;
-  html += `<div class="card"><div class="rot">Todas as corridas</div><div class="num">${corrGeral}</div></div>`;
-  html += `<div class="card"><div class="rot">Total geral</div><div class="num">${brl(totGeral)}</div></div>`;
+  html += `<div class="card verde"><div class="rot">Hoje — km</div><div class="num">${Number(hoje.km||0).toFixed(1)}</div></div>`;
+  html += `<div class="card"><div class="rot">Todas as corridas</div><div class="num">${corrG}</div></div>`;
+  html += `<div class="card"><div class="rot">Total geral</div><div class="num">${brl(totG)}</div></div>`;
+  html += `<div class="card"><div class="rot">Km totais</div><div class="num">${kmG.toFixed(1)}</div></div>`;
   html += '</div>';
-
+  html += '<div id="map"></div>';
+  if (local && local.lat != null) html += `<small>Localização ${quando(local.ts)} • km do dia: ${Number(local.km||0).toFixed(1)}</small>`;
   html += '<h2>Por dia</h2>';
-  chaves.forEach(k => {
-    const d = dias[k];
-    const [a,m,g] = k.split('-');
-    html += `<div class="dia"><span>${g}/${m}/${a} — ${d.corridas||0} corridas</span><b>${brl(d.total)}</b></div>`;
-  });
+  chaves.forEach(k=>{ const d=dias[k]; const [a,m,g]=k.split('-');
+    html += `<div class="dia"><span>${g}/${m}/${a} — ${d.corridas||0} corr • ${Number(d.km||0).toFixed(1)} km</span><b>${brl(d.total)}</b></div>`; });
+  if (!chaves.length) html = '<p style="color:#9ca3af;">Nenhuma corrida registrada ainda.</p>' + html;
   main.innerHTML = html;
+
+  // mapa
+  if (document.getElementById('map')) {
+    if (!map) {
+      map = L.map('map').setView([ -3.1, -60.0 ], 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(map);
+    } else { map.invalidateSize(); }
+    if (local && local.lat != null) {
+      const pos = [local.lat, local.lng];
+      if (marcador) marcador.setLatLng(pos); else marcador = L.marker(pos).addTo(map);
+      marcador.bindPopup('Você está aqui • ' + quando(local.ts));
+      map.setView(pos, 15);
+    }
+  }
 }
 
 $('#btnCfg').onclick = () => $('#config').classList.toggle('open');
 $('#fechar').onclick = () => $('#config').classList.remove('open');
 $('#btnAtual').onclick = carregar;
-$('#salvar').onclick = () => {
-  localStorage.cvurl = $('#url').value.trim();
-  localStorage.cvcod = $('#codigo').value.trim();
-  $('#config').classList.remove('open');
-  carregar();
-};
-$('#url').value = localStorage.cvurl || '';
-$('#codigo').value = localStorage.cvcod || '';
+$('#salvar').onclick = () => { localStorage.cvurl=$('#url').value.trim(); localStorage.cvcod=$('#codigo').value.trim(); $('#config').classList.remove('open'); map=null; marcador=null; carregar(); };
+$('#url').value = localStorage.cvurl||''; $('#codigo').value = localStorage.cvcod||'';
 carregar();
 setInterval(carregar, 20000);
 </script>
