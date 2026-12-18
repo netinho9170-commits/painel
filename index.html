@@ -24,11 +24,12 @@
   .card .rot { font-size: 12px; color: #9ca3af; }
   .card .num { font-size: 24px; font-weight: 700; color: #fff; margin-top: 4px; }
   .card.verde { outline: 2px solid #22c55e; }
-  #map { height: 300px; border-radius: 14px; margin-bottom: 16px; background:#1f2937; }
+  #map { height: 300px; border-radius: 14px; margin-bottom: 6px; background:#1f2937; }
+  #loc { color:#6b7280; font-size:13px; margin-bottom: 10px; }
   h2 { font-size: 15px; color: #9ca3af; margin: 16px 0 8px; }
   .dia { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #1f2937; font-size: 14px; }
   .dia b { color: #fff; }
-  small { color: #6b7280; }
+  #aviso { color:#9ca3af; }
 </style>
 </head>
 <body>
@@ -47,16 +48,30 @@
     <button id="fechar" class="sec">Fechar</button>
   </div>
 </div>
-<main id="main">
-  <p style="color:#9ca3af;">Toque em <b>Configurar</b> e informe o link do Firebase e o código (os mesmos do app).</p>
+<main>
+  <div id="aviso">Toque em <b>Configurar</b> e informe o link do Firebase e o código (os mesmos do app).</div>
+  <div class="cards" id="cards" style="display:none"></div>
+  <div id="map" style="display:none"></div>
+  <div id="loc"></div>
+  <h2 id="h2dia" style="display:none">Por dia</h2>
+  <div id="lista"></div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
-let map, marcador;
+let map, marcador, mapIniciado = false;
 function cfg() { return { url: (localStorage.cvurl||'').replace(/\/$/,''), codigo: localStorage.cvcod||'' }; }
 function brl(v) { return "R$ " + Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function hojeStr(){ const d=new Date(),z=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()); }
 function quando(ts){ const s=Math.floor(Date.now()/1000)-ts; if(s<90)return 'agora'; if(s<3600)return 'há '+Math.floor(s/60)+' min'; if(s<86400)return 'há '+Math.floor(s/3600)+' h'; return 'há '+Math.floor(s/86400)+' dias'; }
+
+function iniciarMapa() {
+  if (mapIniciado) return;
+  $('#map').style.display = 'block';
+  map = L.map('map').setView([-3.1, -60.0], 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(map);
+  mapIniciado = true;
+  setTimeout(() => map.invalidateSize(), 200);
+}
 
 async function carregar() {
   const c = cfg();
@@ -65,12 +80,12 @@ async function carregar() {
     const r = await fetch(`${c.url}/cv/${c.codigo}.json`);
     render(await r.json());
   } catch (e) {
-    $('#main').innerHTML = '<p style="color:#ef4444;">Não consegui ler os dados. Confira o link e o código.</p>';
+    $('#aviso').style.display = 'block';
+    $('#aviso').innerHTML = '<span style="color:#ef4444;">Não consegui ler os dados. Confira o link e o código.</span>';
   }
 }
 
 function render(no) {
-  const main = $('#main');
   const dias = (no && no.dias) || {};
   const local = no && no.local;
   const chaves = Object.keys(dias).sort().reverse();
@@ -78,41 +93,47 @@ function render(no) {
   chaves.forEach(k=>{ totG+=Number(dias[k].total||0); corrG+=Number(dias[k].corridas||0); kmG+=Number(dias[k].km||0); });
   const hoje = dias[hojeStr()] || {corridas:0,total:0,km:0};
 
-  let html = '<div class="cards">';
-  html += `<div class="card verde"><div class="rot">Hoje — corridas</div><div class="num">${hoje.corridas||0}</div></div>`;
-  html += `<div class="card verde"><div class="rot">Hoje — total</div><div class="num">${brl(hoje.total)}</div></div>`;
-  html += `<div class="card verde"><div class="rot">Hoje — km</div><div class="num">${Number(hoje.km||0).toFixed(1)}</div></div>`;
-  html += `<div class="card"><div class="rot">Todas as corridas</div><div class="num">${corrG}</div></div>`;
-  html += `<div class="card"><div class="rot">Total geral</div><div class="num">${brl(totG)}</div></div>`;
-  html += `<div class="card"><div class="rot">Km totais</div><div class="num">${kmG.toFixed(1)}</div></div>`;
-  html += '</div>';
-  html += '<div id="map"></div>';
-  if (local && local.lat != null) html += `<small>Localização ${quando(local.ts)} • km do dia: ${Number(local.km||0).toFixed(1)}</small>`;
-  html += '<h2>Por dia</h2>';
-  chaves.forEach(k=>{ const d=dias[k]; const [a,m,g]=k.split('-');
-    html += `<div class="dia"><span>${g}/${m}/${a} — ${d.corridas||0} corr • ${Number(d.km||0).toFixed(1)} km</span><b>${brl(d.total)}</b></div>`; });
-  if (!chaves.length) html = '<p style="color:#9ca3af;">Nenhuma corrida registrada ainda.</p>' + html;
-  main.innerHTML = html;
-
-  // mapa
-  if (document.getElementById('map')) {
-    if (!map) {
-      map = L.map('map').setView([ -3.1, -60.0 ], 13);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(map);
-    } else { map.invalidateSize(); }
-    if (local && local.lat != null) {
-      const pos = [local.lat, local.lng];
-      if (marcador) marcador.setLatLng(pos); else marcador = L.marker(pos).addTo(map);
-      marcador.bindPopup('Você está aqui • ' + quando(local.ts));
-      map.setView(pos, 15);
-    }
+  if (!chaves.length) {
+    $('#aviso').style.display = 'block';
+    $('#aviso').textContent = 'Nenhuma corrida registrada ainda. Aceite uma corrida no app.';
+  } else {
+    $('#aviso').style.display = 'none';
   }
+
+  // cartões (só o texto é trocado; a caixa do mapa fica intacta)
+  const cards = $('#cards');
+  cards.style.display = 'grid';
+  cards.innerHTML =
+    `<div class="card verde"><div class="rot">Hoje — corridas</div><div class="num">${hoje.corridas||0}</div></div>` +
+    `<div class="card verde"><div class="rot">Hoje — total</div><div class="num">${brl(hoje.total)}</div></div>` +
+    `<div class="card verde"><div class="rot">Hoje — km</div><div class="num">${Number(hoje.km||0).toFixed(1)}</div></div>` +
+    `<div class="card"><div class="rot">Todas as corridas</div><div class="num">${corrG}</div></div>` +
+    `<div class="card"><div class="rot">Total geral</div><div class="num">${brl(totG)}</div></div>` +
+    `<div class="card"><div class="rot">Km totais</div><div class="num">${kmG.toFixed(1)}</div></div>`;
+
+  // mapa (criado uma vez, nunca apagado)
+  iniciarMapa();
+  if (local && local.lat != null) {
+    const pos = [local.lat, local.lng];
+    if (marcador) marcador.setLatLng(pos); else marcador = L.marker(pos).addTo(map);
+    marcador.bindPopup('Você está aqui • ' + quando(local.ts));
+    map.setView(pos, 15);
+    map.invalidateSize();
+    $('#loc').textContent = `Localização ${quando(local.ts)} • km do dia: ${Number(local.km||0).toFixed(1)}`;
+  } else {
+    $('#loc').textContent = 'Sem localização ainda (ligue a localização no app).';
+  }
+
+  // lista por dia
+  $('#h2dia').style.display = chaves.length ? 'block' : 'none';
+  $('#lista').innerHTML = chaves.map(k=>{ const d=dias[k]; const [a,m,g]=k.split('-');
+    return `<div class="dia"><span>${g}/${m}/${a} — ${d.corridas||0} corr • ${Number(d.km||0).toFixed(1)} km</span><b>${brl(d.total)}</b></div>`; }).join('');
 }
 
 $('#btnCfg').onclick = () => $('#config').classList.toggle('open');
 $('#fechar').onclick = () => $('#config').classList.remove('open');
 $('#btnAtual').onclick = carregar;
-$('#salvar').onclick = () => { localStorage.cvurl=$('#url').value.trim(); localStorage.cvcod=$('#codigo').value.trim(); $('#config').classList.remove('open'); map=null; marcador=null; carregar(); };
+$('#salvar').onclick = () => { localStorage.cvurl=$('#url').value.trim(); localStorage.cvcod=$('#codigo').value.trim(); $('#config').classList.remove('open'); carregar(); };
 $('#url').value = localStorage.cvurl||''; $('#codigo').value = localStorage.cvcod||'';
 carregar();
 setInterval(carregar, 20000);
